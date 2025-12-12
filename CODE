@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>CPU Scheduler + Thread Simulation — Material UI</title>
+
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.3.3/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+<style>
+  /* ---------- Material-like theme (clean) ---------- */
+  :root{
+    --bg: #f6f7fb;
+    --card: #ffffff;
+    --muted: #6b7280;
+    --primary: #6750a4; /* Material 3 plum */
+    --primary-variant: #7c4dff;
+    --surface-1: rgba(103,80,164,0.06);
+    --success: #0f9d58;
+    --danger: #d9534f;
+    --glass: rgba(255,255,255,0.6);
+  }
+  html,body{height:100%;}
+  body{
+    margin:0;
+    font-family: "Roboto", "Inter", system-ui, -apple-system, "Segoe UI", Arial;
+    background: linear-gradient(180deg,var(--bg), #e9eefb 120%);
+    -webkit-font-smoothing:antialiased;
+    color:#111827;
+  }
+
+  /* header */
+  header{
+    background: linear-gradient(90deg,var(--primary), var(--primary-variant));
+    color:white;
+    padding:18px 20px;
+    box-shadow: 0 6px 20px rgba(99,102,241,0.12);
+    position:sticky;
+    top:0;
+    z-index:40;
+  }
+  header .title { font-weight:600; letter-spacing:0.2px; margin:0; }
+  header .sub { font-size:13px; opacity:0.92; margin-top:6px; }
+
+  /* layout container */
+  .app-container { max-width:1200px; margin:18px auto; padding:0 14px; }
+
+  /* nav pills */
+  .page-nav { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:14px 0; }
+  .page-nav .btn { border-radius:999px; font-weight:600; padding:8px 16px; }
+
+  /* card */
+  .card { border-radius:12px; background:var(--card); box-shadow: 0 6px 18px rgba(16,24,40,0.06); border:none; }
+  .card .card-body { padding:16px; }
+
+  /* grid */
+  .grid-2 { display:grid; grid-template-columns: 1fr 380px; gap:16px; align-items:start; }
+  @media (max-width: 980px){ .grid-2 { grid-template-columns: 1fr; } }
+
+  /* forms */
+  .controls-row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .controls-row .form-control, .controls-row .form-select { min-height:44px; border-radius:10px; }
+
+  /* tables */
+  .table-card { max-height:300px; overflow:auto; }
+  table.table { margin-bottom:0; }
+
+  /* gantt */
+  .gantt-wrap { margin-top:12px; border-radius:10px; background:var(--surface-1); padding:12px; }
+  .gantt { display:flex; flex-direction:column; gap:10px; overflow-x:auto; padding-bottom:8px; }
+  .gantt-row { display:flex; align-items:center; gap:10px; min-height:44px; }
+  .gantt-row .label { width:110px; text-align:right; color:var(--muted); font-weight:600; padding-right:10px; }
+  .gantt-track { position:relative; min-width:660px; height:44px; background:linear-gradient(90deg, rgba(0,0,0,0.02), rgba(0,0,0,0.007)); border-radius:8px; overflow-x:auto; }
+  .gantt-block { position:absolute; top:6px; height:32px; border-radius:6px; padding:4px 8px; color:white; font-size:12px; display:flex; align-items:center; gap:8px; white-space:nowrap; box-shadow:0 4px 10px rgba(16,24,40,0.08); }
+  .gantt-legend { margin-top:8px; font-size:13px; color:var(--muted); }
+
+  /* charts */
+  .chart-card { height:260px; display:flex; flex-direction:column; }
+  .chart-container { flex:1; min-height:200px; height:200px; }
+
+  /* metrics */
+  .metrics { display:flex; gap:12px; flex-wrap:wrap; }
+  .metric { background:linear-gradient(180deg,#fff,#fbfbff); padding:12px 14px; border-radius:10px; min-width:140px; box-shadow:0 6px 12px rgba(99,102,241,0.04); }
+
+  /* buttons */
+  .btn-primary { background:var(--primary); border:none; }
+  .btn-outline { border:1px solid rgba(16,24,40,0.06); background:transparent; color:#111827; }
+
+  /* small text */
+  .small-muted { color:var(--muted); font-size:13px; }
+
+  /* responsive tweaks */
+  @media (max-width:640px){
+    .gantt-row .label { display:none; }
+    .gantt-track { min-width:420px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="app-container d-flex justify-content-between align-items-center">
+    <div>
+      <h2 class="title">Scalable Thread Management Library UI</h2>
+      <div class="sub">Material 3 inspired UI — FCFS / SJF / Priority / Round Robin</div>
+    </div>
+    <div class="d-flex gap-2 align-items-center">
+      <button id="startBtn" class="btn btn-primary">Start</button>
+      <button id="stopBtn" class="btn btn-outline">Stop</button>
+      <button id="resetBtn" class="btn btn-outline">Reset</button>
+    </div>
+  </div>
+</header>
+
+<div class="app-container">
+
+  <div class="page-nav">
+    <a class="btn btn-light" href="#tasks">Tasks</a>
+    <a class="btn btn-light" href="#threads">Threads</a>
+    <a class="btn btn-light" href="#performance">Performance</a>
+  </div>
+
+  <!-- TASKS + SIDEBAR (GRID) -->
+  <section id="tasks" class="mb-4">
+    <div class="grid-2">
+      <!-- Left: Task form & table -->
+      <div class="card">
+        <div class="card-body">
+          <div class="d-flex justify-content-between align-items-start mb-3">
+            <div>
+              <h5 style="margin:0">Add Task</h5>
+              <div class="small-muted">Process details: arrival / burst / priority / timeout</div>
+            </div>
+            <div class="small-muted">Tip: Arrival is seconds from simulation start</div>
+          </div>
+
+          <div class="mb-3">
+            <div class="controls-row">
+              <input id="task-name" class="form-control" placeholder="Process Name (e.g., P1)" style="min-width:160px"/>
+              <input id="task-arrival" type="number" class="form-control" placeholder="Arrival (s)" min="0" value="0" style="width:110px"/>
+              <input id="task-burst" type="number" class="form-control" placeholder="Burst (s)" min="1" value="5" style="width:110px"/>
+              <input id="task-priority" type="number" class="form-control" placeholder="Priority" min="1" max="10" value="5" style="width:110px"/>
+              <input id="task-timeout" type="number" class="form-control" placeholder="Timeout (s)" min="1" value="30" style="width:120px"/>
+              <button id="addTaskBtn" class="btn btn-primary">Add</button>
+            </div>
+          </div>
+
+          <!-- scheduler controls -->
+          <div class="d-flex gap-2 align-items-center mb-3">
+            <div style="min-width:220px;">
+              <select id="algorithmSelect" class="form-select">
+                <option value="fcfs">FCFS</option>
+                <option value="sjf">SJF (non-preemptive)</option>
+                <option value="priority">Priority (non-preemptive)</option>
+                <option value="rr">Round Robin</option>
+              </select>
+              <div class="small-muted">Scheduling algorithm</div>
+            </div>
+
+            <div style="width:120px;">
+              <input id="quantumInput" class="form-control" type="number" min="1" value="2" />
+              <div class="small-muted text-center">Quantum (s)</div>
+            </div>
+
+            <div style="width:120px;">
+              <input id="workersInput" class="form-control" type="number" min="1" max="8" value="3" />
+              <div class="small-muted text-center">Workers</div>
+            </div>
+          </div>
+
+          <!-- tasks table (scrollable) -->
+          <div class="table-card card p-2">
+            <div class="table-responsive" style="min-height:120px;">
+              <table class="table table-sm table-hover mb-0">
+                <thead>
+                  <tr>
+                    <th>ID</th><th>Process</th><th>Arrival</th><th>Burst</th><th>Prio</th><th>Status</th><th>Rem(s)</th><th>Timeout</th><th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="tasks-table"></tbody>
+              </table>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Right: Metrics panel -->
+      <aside class="card">
+        <div class="card-body">
+          <h5 style="margin:0">Metrics</h5>
+          <div class="small-muted mb-3">Live performance summary</div>
+
+          <div class="metrics mb-3">
+            <div class="metric">
+              <div class="small-muted">Completed</div>
+              <div id="metric-completed" style="font-weight:700; font-size:20px;">0</div>
+            </div>
+            <div class="metric">
+              <div class="small-muted">Timed Out</div>
+              <div id="metric-timeout" style="font-weight:700; font-size:20px;">0</div>
+            </div>
+            <div class="metric">
+              <div class="small-muted">Removed</div>
+              <div id="metric-removed" style="font-weight:700; font-size:20px;">0</div>
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <div class="small-muted">Current Queue Length</div>
+            <div id="metric-queue" style="font-weight:700; font-size:18px;">0</div>
+          </div>
+
+          <hr/>
+
+          <div class="mb-2">
+            <div class="small-muted">Avg Wait Time</div>
+            <div id="metric-avg-wait" style="font-weight:700;">0s</div>
+          </div>
+          <div class="mb-2">
+            <div class="small-muted">Avg Turnaround</div>
+            <div id="metric-avg-turn" style="font-weight:700;">0s</div>
+          </div>
+          <div>
+            <div class="small-muted">Avg Response</div>
+            <div id="metric-avg-resp" style="font-weight:700;">0s</div>
+          </div>
+
+          <hr/>
+
+          <div class="small-muted">Quick Controls</div>
+          <div class="d-flex gap-2 mt-2">
+            <button id="fillSampleBtn" class="btn btn-outline">Fill Sample</button>
+            <button id="clearBtn" class="btn btn-outline">Clear Tasks</button>
+          </div>
+
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- THREADS + GANTT -->
+  <section id="threads" class="mb-4">
+    <div class="card">
+      <div class="card-body">
+
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h5 style="margin:0">Workers</h5>
+          <div class="small-muted">Realtime worker status</div>
+        </div>
+
+        <div class="table-responsive mb-3">
+          <table class="table table-sm">
+            <thead><tr><th>Worker</th><th>Status</th><th>Task</th><th>Since</th></tr></thead>
+            <tbody id="threads-table"></tbody>
+          </table>
+        </div>
+
+        <h6 class="mb-2">Gantt Chart</h6>
+        <div class="gantt-wrap">
+          <div id="gantt" class="gantt"></div>
+          <div class="gantt-legend">Timeline scales to simulation duration. Scroll horizontally to view long runs.</div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- PERFORMANCE CHARTS -->
+  <section id="performance" class="mb-5">
+    <div class="card p-3">
+      <h5 style="margin:0">Performance Charts</h5>
+      <div class="small-muted mb-3">Queue length, worker activity and CPU utilization</div>
+
+      <div class="row gx-3">
+        <div class="col-md-6">
+          <div class="card chart-card p-3">
+            <div class="small-muted mb-2">Queue Length Over Time</div>
+            <div class="chart-container">
+              <canvas id="queue-chart"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-md-6">
+          <div class="card chart-card p-3">
+            <div class="small-muted mb-2">Worker Activity Over Time</div>
+            <div class="chart-container">
+              <canvas id="activity-chart"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-12 mt-3">
+          <div class="card chart-card p-3">
+            <div class="small-muted mb-2">CPU Utilization (%)</div>
+            <div class="chart-container">
+              <canvas id="utilization-chart"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+</div>
+
+<!-- ===================== SCRIPT (Scheduler + Charts) ===================== -->
+<script>
+/* Improved/cleaned Mode B JS with layout fixes */
+/* Tick resolution */
+let tickMs = 250;
+let simInterval = null;
+let simStartTime = null;
+let simElapsed = 0;
+
+let workersCount = 3;
+let workers = [];
+let allTasks = [];
+let readyQueue = [];
+let ganttSegments = [];
+let totalCompleted = 0, totalTimedOut = 0, totalRemoved = 0;
+
+let queueHistory = [];
+let activityHistories = [];
+let utilizationHistory = [];
+const maxHistoryPoints = 120;
+
+let queueChart, activityChart, utilizationChart;
+
+function initCharts(){
+  const qctx = document.getElementById('queue-chart').getContext('2d');
+  queueChart = new Chart(qctx, {
+    type:'line',
+    data:{ labels:[], datasets:[{ label:'Queue Length', data:[], tension:0.3, borderWidth:2, fill:true }] },
+    options:{ responsive:true, maintainAspectRatio:false, scales:{ x:{ display:false } } }
+  });
+
+  const actx = document.getElementById('activity-chart').getContext('2d');
+  activityChart = new Chart(actx, {
+    type:'line',
+    data:{ labels:[], datasets:[] },
+    options:{ responsive:true, maintainAspectRatio:false, scales:{ x:{ display:false }, y:{ min:0, max:1 } } }
+  });
+
+  const uctx = document.getElementById('utilization-chart').getContext('2d');
+  utilizationChart = new Chart(uctx, {
+    type:'line',
+    data:{ labels:[], datasets:[{ label:'CPU Utilization', data:[], tension:0.3, borderWidth:2, fill:true }] },
+    options:{ responsive:true, maintainAspectRatio:false, scales:{ x:{ display:false }, y:{ min:0, max:100 } } }
+  });
+}
+
+/* Utility */
+function nowMs(){ return Date.now(); }
+function formatSec(ms){ return (ms/1000).toFixed(2) + 's'; }
+
+/* Create workers */
+function createWorkers(n){
+  workers = [];
+  activityHistories = [];
+  for(let i=0;i<n;i++){
+    workers.push({ id:i+1, status:'idle', taskId:null, busySince:null, sliceRemaining:0 });
+    activityHistories.push([]);
+  }
+  updateThreadsTable();
+  refreshActivityDatasets();
+}
+
+/* Update tasks table */
+function updateTasksTable(){
+  const tbody = document.getElementById('tasks-table');
+  tbody.innerHTML = '';
+  allTasks.forEach(t=>{
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${t.id}</td>
+      <td>${t.name}</td>
+      <td>${t.arrival}</td>
+      <td>${t.burst}</td>
+      <td>${t.priority}</td>
+      <td>${renderStatusBadge(t.status)}</td>
+      <td>${(t.remaining/1000).toFixed(2)}</td>
+      <td>${t.timeout}</td>
+      <td></td>
+    `;
+    const actionsCell = tr.children[8];
+    if(t.status==='waiting'){
+      const btn = document.createElement('button');
+      btn.className='btn btn-sm btn-outline';
+      btn.textContent='Remove';
+      btn.onclick=()=>{ t.status='removed'; totalRemoved++; updateTasksTable(); updateMetrics(); }
+      actionsCell.appendChild(btn);
+    }
+    tbody.appendChild(tr);
+  });
+}
+
+/* Status badge */
+function renderStatusBadge(s){
+  if(s==='waiting') return `<span style="color:#92400e;font-weight:700">waiting</span>`;
+  if(s==='executing') return `<span style="color:${'#0f9d58'};font-weight:700">executing</span>`;
+  if(s==='completed') return `<span style="color:${'#0b7285'};font-weight:700">completed</span>`;
+  if(s==='timed out') return `<span style="color:${'#d9534f'};font-weight:700">timed out</span>`;
+  if(s==='removed') return `<span style="color:${'#6b7280'};font-weight:700">removed</span>`;
+  return s;
+}
+
+/* Update threads table */
+function updateThreadsTable(){
+  const tbody = document.getElementById('threads-table');
+  tbody.innerHTML = '';
+  workers.forEach(w=>{
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${w.id}</td>
+                    <td>${w.status}</td>
+                    <td>${w.taskId?('P'+w.taskId):'None'}</td>
+                    <td>${w.busySince?formatSec(simElapsed - w.busySince):'-'}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+/* Add task UI */
+let nextTaskId = 1;
+document.getElementById('addTaskBtn').addEventListener('click', ()=>{
+  const name = document.getElementById('task-name').value.trim() || ('P'+nextTaskId);
+  const arrival = Math.max(0, Number(document.getElementById('task-arrival').value) || 0);
+  const burst = Math.max(1, Number(document.getElementById('task-burst').value) || 1);
+  const priority = Math.min(10, Math.max(1, Number(document.getElementById('task-priority').value)||5));
+  const timeout = Math.max(1, Number(document.getElementById('task-timeout').value)||30);
+
+  const task = {
+    id: nextTaskId++,
+    name,
+    arrival,            // seconds relative to sim start
+    burst,              // seconds
+    remaining: burst*1000,
+    priority,
+    timeout,
+    status:'waiting',
+    arrivalAbsMs: null,
+    creationTimeMs: null,
+    startTimeMs: null,
+    completionTimeMs: null,
+    responded: false,
+    responseTimeMs: 0,
+  };
+  allTasks.push(task);
+  updateTasksTable();
+  updateMetrics();
+});
+
+/* Quick sample / clear */
+document.getElementById('fillSampleBtn').addEventListener('click', ()=>{
+  // sample tasks
+  allTasks = [];
+  nextTaskId = 1;
+  const sample = [
+    ['P1',0,5,5,30],
+    ['P2',2,3,8,30],
+    ['P3',1,7,3,40],
+    ['P4',4,4,6,30],
+    ['P5',6,2,10,25]
+  ];
+  sample.forEach(s=>{
+    allTasks.push({
+      id: nextTaskId++,
+      name:s[0], arrival:s[1], burst:s[2],
+      remaining:s[2]*1000, priority:s[3], timeout:s[4],
+      status:'waiting', arrivalAbsMs:null, creationTimeMs:null,
+      startTimeMs:null, completionTimeMs:null, responded:false, responseTimeMs:0
+    });
+  });
+  updateTasksTable();
+  updateMetrics();
+});
+document.getElementById('clearBtn').addEventListener('click', ()=>{
+  allTasks=[]; nextTaskId=1; updateTasksTable(); updateMetrics();
+});
+
+/* Reset / Start / Stop */
+document.getElementById('resetBtn').addEventListener('click', ()=>{
+  stopSimulation();
+  allTasks=[]; readyQueue=[]; ganttSegments=[]; nextTaskId=1;
+  totalCompleted=totalTimedOut=totalRemoved=0;
+  simStartTime=null; simElapsed=0;
+  updateTasksTable(); updateThreadsTable(); clearGantt(); resetCharts(); updateMetrics();
+});
+document.getElementById('startBtn').addEventListener('click', ()=>startSimulation());
+document.getElementById('stopBtn').addEventListener('click', ()=>stopSimulation());
+
+function startSimulation(){
+  if(simInterval) return;
+  workersCount = Math.max(1, Math.min(8, Number(document.getElementById('workersInput').value)||3));
+  createWorkers(workersCount);
+
+  // prepare tasks: set arrivalAbsMs
+  simStartTime = nowMs();
+  simElapsed = 0;
+  allTasks.forEach(t=>{
+    t.arrivalAbsMs = simStartTime + t.arrival*1000;
+    t.creationTimeMs = t.arrivalAbsMs;
+    t.remaining = t.remaining ?? t.burst*1000;
+    t.status = 'waiting';
+    t.startTimeMs = null; t.completionTimeMs = null; t.responded=false; t.responseTimeMs=0;
+  });
+  readyQueue=[];
+  ganttSegments=[];
+  queueHistory=[]; utilizationHistory=[];
+  activityHistories = activityHistories.map(()=>[]);
+  totalCompleted=totalTimedOut=totalRemoved=0;
+
+  if(!queueChart) initCharts();
+  simInterval = setInterval(simTick, tickMs);
+}
+
+function stopSimulation(){ if(simInterval){ clearInterval(simInterval); simInterval=null; } }
+
+function simTick(){
+  simElapsed = nowMs() - simStartTime;
+
+  // arrivals
+  allTasks.forEach(t=>{
+    if(t.status==='waiting' && t.arrivalAbsMs <= nowMs()){
+      if(!readyQueue.includes(t.id)) readyQueue.push(t.id);
+    }
+  });
+
+  // timeouts
+  allTasks.forEach(t=>{
+    if(t.status==='waiting'){
+      const waited = nowMs() - t.creationTimeMs;
+      if(waited > t.timeout*1000){
+        t.status='timed out'; totalTimedOut++;
+        readyQueue = readyQueue.filter(id=>id!==t.id);
+      }
+    }
+  });
+
+  // dispatch to idle workers
+  dispatchToIdleWorkers();
+
+  // progress tasks on workers
+  workers.forEach(w=>{
+    if(w.status==='busy' && w.taskId != null){
+      const task = allTasks.find(x=>x.id === w.taskId);
+      if(!task) return;
+      task.remaining -= tickMs;
+      if(!task.responded){ task.responded=true; task.responseTimeMs = nowMs() - task.arrivalAbsMs; }
+      if(getAlgorithm()==='rr'){ w.sliceRemaining -= tickMs; }
+      // finish
+      if(task.remaining <= 0){
+        task.completionTimeMs = nowMs();
+        task.status='completed'; totalCompleted++;
+        // close gantt segment for this worker
+        const seg = findLatestGanttSegment(task.id, w.id);
+        if(seg && !seg.endMs) seg.endMs = nowMs();
+        w.status='idle'; w.taskId=null; w.busySince=null; w.sliceRemaining=0;
+      } else {
+        // RR preempt
+        if(getAlgorithm()==='rr' && w.sliceRemaining <= 0){
+          if(task.status==='executing'){
+            task.status='waiting';
+            readyQueue.push(task.id);
+          }
+          const seg = findLatestGanttSegment(task.id, w.id);
+          if(seg && !seg.endMs) seg.endMs = nowMs();
+          w.status='idle'; w.taskId=null; w.busySince=null; w.sliceRemaining=0;
+        }
+      }
+    }
+  });
+
+  // metrics & charts & UI
+  updateTasksTable(); updateThreadsTable(); updateMetrics(); updateCharts(); drawGantt(); checkSimulationEnd();
+}
+
+function dispatchToIdleWorkers(){
+  let alg = getAlgorithm();
+  let readyTasks = readyQueue.map(id => allTasks.find(t=>t.id===id)).filter(t=>t && t.status==='waiting');
+  if(readyTasks.length === 0) return;
+
+  if(alg === 'fcfs') readyTasks.sort((a,b)=> a.arrivalAbsMs - b.arrivalAbsMs || a.id - b.id );
+  else if(alg === 'sjf') readyTasks.sort((a,b)=> a.burst - b.burst || a.arrivalAbsMs - b.arrivalAbsMs );
+  else if(alg === 'priority') readyTasks.sort((a,b)=> b.priority - a.priority || a.arrivalAbsMs - b.arrivalAbsMs );
+  else if(alg === 'rr') readyTasks = readyQueue.map(id=>allTasks.find(t=>t.id===id)).filter(t=>t&&t.status==='waiting');
+
+  for(let w of workers){
+    if(w.status === 'idle'){
+      let selected = null;
+      if(alg==='rr'){
+        for(let i=0;i<readyQueue.length;i++){
+          const id = readyQueue[i]; const t = allTasks.find(x=>x.id===id);
+          if(t && t.status==='waiting'){ selected = t; readyQueue.splice(i,1); break; }
+        }
+      } else {
+        if(readyTasks.length>0){ selected = readyTasks.shift(); readyQueue = readyQueue.filter(id=>id!==selected.id); }
+      }
+
+      if(selected){
+        selected.status='executing';
+        if(!selected.startTimeMs) selected.startTimeMs = nowMs();
+        w.status='busy'; w.taskId=selected.id; w.busySince = simElapsed;
+        if(alg==='rr'){ const q = Math.max(1, Number(document.getElementById('quantumInput').value)||2); w.sliceRemaining = q*1000; }
+        else w.sliceRemaining = selected.remaining;
+        ganttSegments.push({ taskId:selected.id, name:selected.name, startMs: nowMs(), endMs:null, workerId: w.id });
+      }
+    }
+  }
+}
+
+function findLatestGanttSegment(taskId, workerId){
+  for(let i=ganttSegments.length-1;i>=0;i--){
+    const s=ganttSegments[i];
+    if(s.taskId===taskId && s.workerId===workerId && !s.endMs) return s;
+  }
+  return null;
+}
+
+function checkSimulationEnd(){
+  const active = allTasks.some(t => t.status==='waiting' || t.status==='executing');
+  if(!active && simInterval){
+    stopSimulation();
+    const now = nowMs();
+    ganttSegments.forEach(s=>{ if(!s.endMs) s.endMs = now; });
+    updateCharts(); drawGantt(); updateMetrics();
+    setTimeout(()=>alert('Simulation complete.'), 60);
+  }
+}
+
+/* GANTT rendering */
+function clearGantt(){ document.getElementById('gantt').innerHTML=''; }
+function drawGantt(){
+  const container = document.getElementById('gantt');
+  container.innerHTML = '';
+  const rows = workers.map(w=>({ label:'Worker '+w.id, id:w.id }));
+
+  let minStart = Infinity, maxEnd = 0;
+  if(ganttSegments.length === 0){
+    minStart = nowMs(); maxEnd = minStart + 10000;
+  } else {
+    ganttSegments.forEach(s=>{
+      if(s.startMs < minStart) minStart = s.startMs;
+      const end = s.endMs || nowMs();
+      if(end > maxEnd) maxEnd = end;
+    });
+  }
+  const span = Math.max(1000, maxEnd - minStart);
+
+  rows.forEach(r=>{
+    const row = document.createElement('div'); row.className='gantt-row';
+    const label = document.createElement('div'); label.className='label'; label.textContent = r.label;
+    const track = document.createElement('div'); track.className='gantt-track';
+    const segs = ganttSegments.filter(s=>s.workerId===r.id);
+    segs.forEach(s=>{
+      const sStart = (s.startMs - minStart)/span * 100;
+      const sEnd = ((s.endMs || nowMs()) - minStart)/span * 100;
+      const left = Math.max(0, sStart);
+      const width = Math.max(0.5, sEnd - sStart);
+      const block = document.createElement('div'); block.className='gantt-block';
+      block.style.left = left + '%';
+      block.style.width = width + '%';
+      block.style.background = pickColorForId(s.taskId);
+      const dur = (( (s.endMs || nowMs()) - s.startMs)/1000).toFixed(2) + 's';
+      block.textContent = `${s.name} (${dur})`;
+      track.appendChild(block);
+    });
+    row.appendChild(label); row.appendChild(track);
+    container.appendChild(row);
+  });
+}
+
+function pickColorForId(id){
+  const palette = ['#7c4dff','#ff7043','#42a5f5','#26a69a','#ef5350','#8e24aa','#ffb300','#00acc1','#66bb6a'];
+  return palette[id % palette.length];
+}
+
+/* METRICS */
+function updateMetrics(){
+  document.getElementById('metric-completed').textContent = totalCompleted;
+  document.getElementById('metric-timeout').textContent = totalTimedOut;
+  document.getElementById('metric-removed').textContent = totalRemoved;
+  document.getElementById('metric-queue').textContent = allTasks.filter(t=>t.status==='waiting').length;
+
+  const completedTasks = allTasks.filter(t=>t.status==='completed' && t.completionTimeMs && t.startTimeMs);
+  let sumWait=0,sumTurn=0,sumResp=0;
+  completedTasks.forEach(t=>{
+    const wait = (t.startTimeMs - t.arrivalAbsMs);
+    const turn = (t.completionTimeMs - t.arrivalAbsMs);
+    const resp = t.responseTimeMs || (t.startTimeMs - t.arrivalAbsMs);
+    sumWait += wait; sumTurn += turn; sumResp += resp;
+  });
+  const n = completedTasks.length || 0;
+  document.getElementById('metric-avg-wait').textContent = n ? (sumWait/n/1000).toFixed(2)+'s' : '0s';
+  document.getElementById('metric-avg-turn').textContent = n ? (sumTurn/n/1000).toFixed(2)+'s' : '0s';
+  document.getElementById('metric-avg-resp').textContent = n ? (sumResp/n/1000).toFixed(2)+'s' : '0s';
+}
+
+/* CHARTS update */
+function updateCharts(){
+  queueHistory.push(allTasks.filter(t=>t.status==='waiting').length);
+  if(queueHistory.length>maxHistoryPoints) queueHistory.shift();
+  queueChart.data.labels = queueHistory.map((_,i)=>i);
+  queueChart.data.datasets[0].data = queueHistory;
+  queueChart.update();
+
+  let busyCount=0;
+  workers.forEach((w,i)=>{
+    const busy = (w.status==='busy') ? 1 : 0;
+    if(busy) busyCount++;
+    activityHistories[i].push(busy);
+    if(activityHistories[i].length>maxHistoryPoints) activityHistories[i].shift();
+  });
+  refreshActivityDatasets();
+  activityChart.update();
+
+  const util = Math.round((busyCount / workers.length) * 100);
+  utilizationHistory.push(util);
+  if(utilizationHistory.length>maxHistoryPoints) utilizationHistory.shift();
+  utilizationChart.data.labels = utilizationHistory.map((_,i)=>i);
+  utilizationChart.data.datasets[0].data = utilizationHistory;
+  utilizationChart.update();
+}
+
+function refreshActivityDatasets(){
+  activityChart.data.datasets = [];
+  for(let i=0;i<workers.length;i++){
+    activityChart.data.datasets.push({ label:'W'+workers[i].id, data: activityHistories[i] || [], borderWidth:2, tension:0.2 });
+  }
+  activityChart.data.labels = (activityHistories[0] || []).map((_,i)=>i);
+}
+
+function resetCharts(){
+  if(queueChart){ queueChart.data.labels=[]; queueChart.data.datasets[0].data=[]; queueChart.update(); }
+  if(activityChart){ activityChart.data.labels=[]; activityChart.data.datasets=[]; activityChart.update(); }
+  if(utilizationChart){ utilizationChart.data.labels=[]; utilizationChart.data.datasets[0].data=[]; utilizationChart.update(); }
+}
+
+function getAlgorithm(){ return document.getElementById('algorithmSelect').value; }
+
+/* initialization */
+window.addEventListener('load', ()=>{
+  initCharts();
+  createWorkers(Number(document.getElementById('workersInput').value || 3));
+  updateMetrics();
+  updateTasksTable();
+});
+
+document.getElementById('workersInput').addEventListener('change', ()=>{
+  const val = Number(document.getElementById('workersInput').value) || 3;
+  if(!simInterval){ createWorkers(val); } else {
+    if(confirm('Changing workers during simulation will restart. Proceed?')){
+      stopSimulation();
+      document.getElementById('workersInput').value = val;
+      startSimulation();
+    } else { document.getElementById('workersInput').value = workers.length; }
+  }
+});
+</script>
+</body>
+</html>
